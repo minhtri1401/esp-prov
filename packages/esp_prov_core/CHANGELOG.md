@@ -20,6 +20,10 @@ Breaking changes:
   `error`, so move that handling there.
 - Errors thrown by a transport that are not a `ProvException` now arrive as
   `TransportException`, with the original in `cause`.
+- `EspSession.close()` can now throw `ProvTimeout` (endpoint `disconnect`) if
+  the transport does not finish disconnecting within `requestTimeout`. Code
+  that calls `close()` in a `finally` block should catch the timeout there, so
+  it does not replace the error already in flight.
 
 Added:
 

@@ -13,6 +13,15 @@ Breaking changes:
   the 10 second limit of `universal_ble`.
 - New failure reasons: `requestTimeout`, `transportError` and `protocolError`
   for `WifiFailureReason` and `ThreadFailureReason`.
+- Closing a session or device can now throw `ProvTimeout` if the transport does
+  not finish disconnecting within `requestTimeout`. Catch it around close calls,
+  especially in a `finally` block, so it does not replace the error already in
+  flight.
+- `UniversalBleScanner.scan`, re-exported from `esp_prov_ble_universal`, now
+  returns `Stream<UniversalBleDevice>` instead of `Stream<DiscoveredDevice>`.
+  Code that relied on the element type being `DiscoveredDevice`, such as
+  `firstWhere(orElse:)` returning another device type or a typed
+  `StreamTransformer<DiscoveredDevice, …>`, needs updating.
 
 Added:
 
