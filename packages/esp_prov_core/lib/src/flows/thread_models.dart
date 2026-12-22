@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'package:esp_prov_core/src/errors/prov_exception.dart';
+
 /// A Thread network found by `ThreadProvisioner.scan`.
 final class ThreadNetwork {
   /// Creates a scan result.
@@ -43,11 +45,25 @@ enum ThreadFailureReason {
   /// No matching network (`ThreadAttachFailedReason.ThreadNetworkNotFound`).
   networkNotFound,
 
-  /// The device kept trying until `timeout` elapsed.
+  /// The device answers but made no progress for `timeout`. Contrast with
+  /// [requestTimeout].
   timeout,
 
-  /// The link dropped before the device reported `Attached`.
+  /// The link dropped, or the session was closed, before the device reported
+  /// `Attached`.
   deviceDisconnected,
+
+  /// The device stopped answering: one request passed the session's
+  /// `requestTimeout`. The error is a [ProvTimeout]; close the session and
+  /// open a new one.
+  requestTimeout,
+
+  /// The transport failed to send or receive: a [TransportException].
+  transportError,
+
+  /// The exchange itself failed, e.g. a device status error or a response that
+  /// could not be decrypted. The state's `error` says which.
+  protocolError,
 }
 
 /// Progress of `ThreadProvisioner.provision`.
@@ -93,8 +109,12 @@ final class ThreadAttached extends ThreadProvisionState {
 /// Terminal: provisioning did not succeed.
 final class ThreadFailed extends ThreadProvisionState {
   /// Creates the state.
-  const new({required this.reason});
+  const new({required this.reason, this.error});
 
   /// Why it failed.
   final ThreadFailureReason reason;
+
+  /// The exception behind the failure. Null when the device reported the
+  /// result itself, and for [ThreadFailureReason.timeout].
+  final ProvException? error;
 }

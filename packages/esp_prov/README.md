@@ -88,16 +88,45 @@ firmware must expose it.
 
 ### Errors
 
-All failures are subclasses of the sealed `ProvException`:
-`PopMismatch` (wrong PoP or password), `SchemeMismatch` (credential kind does
-not match the firmware), `MissingCredentials`, `DeviceDisconnected`,
-`TransportException`, `UnknownEndpoint`, `UnsupportedCapability`,
-`HandshakeFailed`, `CryptoException`, `ProvStatusException`. Wrong Wi-Fi
-passphrase or unknown SSID are not exceptions: they arrive as
-`WifiFailed(reason: WifiFailureReason.authError | networkNotFound)`.
-`WifiFailureReason` also has `timeout` and `deviceDisconnected`. Protocol
-faults (`ProvException` subclasses) arrive as stream errors on `provision()`,
-so callers should handle both states and errors.
+`connect()`, `wifi.scan()` and the other calls throw subclasses of the sealed
+`ProvException`: `PopMismatch` (wrong PoP or password), `SchemeMismatch`
+(credential kind does not match the firmware), `MissingCredentials`,
+`DeviceDisconnected`, `SessionClosed` (a kind of `DeviceDisconnected`, thrown
+when `session.close()` interrupts a request), `ProvTimeout` (no answer within
+`requestTimeout`; close the session and connect again), `TransportException`,
+`UnknownEndpoint`, `UnsupportedCapability`, `HandshakeFailed`,
+`CryptoException`, `ProvStatusException`. `connect()` can also throw a
+`FormatException` when the device sends a malformed `proto-ver`.
+
+`connect` also takes `requestTimeout`, which changes the 30 second default, and
+`onLog`, which receives log events without payloads or credentials:
+
+```dart
+final session = await device.connect(
+  credentials: credentials,
+  requestTimeout: const Duration(seconds: 60),
+  onLog: print,
+);
+```
+
+With the default BLE scanner, this one setting also limits the BLE writes and
+reads. A device that never answers fails with `ProvTimeout` (reason
+`requestTimeout` in `provision()`). A longer `session.request(timeout:)` is
+still capped by the value given to `connect`. A custom scanner's transport keeps
+its own limits. If `connect` fails, closing the link can take up to one more
+`requestTimeout`.
+
+Every runtime failure of `provision()` arrives as a final `WifiFailed` with a
+`reason` and, when an exception caused it, an `error`. A wrong Wi-Fi passphrase
+or unknown SSID gives `reason: WifiFailureReason.authError` or `networkNotFound`.
+`WifiFailureReason` also has `timeout`, `deviceDisconnected`, `requestTimeout`,
+`transportError` and `protocolError`. `connect()` and `wifi.scan()` still throw.
+Invalid input, such as a passphrase over 64 bytes, is different: `provision()`
+throws `ArgumentError` at once.
+Cancelling the stream subscription stops provisioning. `session.close()` stops
+requests and scans on an open session. It cannot stop `connect()`. The BLE
+connection attempt has its own time limit, and `requestTimeout` bounds each
+handshake message.
 
 ## Platform setup
 

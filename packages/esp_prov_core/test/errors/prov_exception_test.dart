@@ -24,6 +24,21 @@ void main() {
     expect(status.message, contains('invalidArgument'));
   });
 
+  test('ProvTimeout carries the endpoint and the limit', () {
+    final error = ProvTimeout('prov-config', const Duration(seconds: 3));
+    expect(error, isA<ProvException>());
+    expect(error.endpoint, 'prov-config');
+    expect(error.timeout, const Duration(seconds: 3));
+    expect(error.message, contains('prov-config'));
+    expect(error.toString(), startsWith('ProvTimeout: '));
+  });
+
+  test('SessionClosed is a DeviceDisconnected', () {
+    const error = SessionClosed();
+    expect(error, isA<DeviceDisconnected>());
+    expect(error.toString(), 'SessionClosed: The session is closed.');
+  });
+
   test('ProvStatus.fromValue maps wire values', () {
     expect(ProvStatus.fromValue(0), ProvStatus.success);
     expect(ProvStatus.fromValue(7), ProvStatus.invalidSession);

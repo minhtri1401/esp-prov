@@ -3,7 +3,11 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:esp_prov/esp_prov.dart';
+import 'package:esp_prov_core/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:universal_ble/universal_ble.dart';
+
+import 'support/silent_ble_platform.dart';
 
 /// SessionData{sec0: Sec0Payload{msg: S0_Session_Response, sr: {}}}.
 const _sec0SessionResponse = [0x52, 0x05, 0x08, 0x01, 0xaa, 0x01, 0x00];
@@ -34,13 +38,34 @@ final class _FakeTransport implements ProvTransport {
       );
 }
 
+/// A link that never answers and never finishes disconnecting.
+final class _HangingTransport implements ProvTransport {
+  int disconnects = 0;
+
+  @override
+  Set<String> get endpoints => {'proto-ver', 'prov-session'};
+
+  @override
+  Stream<void> get onDisconnected => const Stream.empty();
+
+  @override
+  Future<void> disconnect() {
+    disconnects++;
+    return Completer<void>().future;
+  }
+
+  @override
+  Future<Uint8List> send(String endpoint, Uint8List request) =>
+      Completer<Uint8List>().future;
+}
+
 final class _FakeDevice implements DiscoveredDevice {
   new(this.name, this.transport);
 
   @override
   final String name;
 
-  final _FakeTransport transport;
+  final ProvTransport transport;
 
   @override
   String get id => name;
@@ -106,6 +131,116 @@ void main() {
     final device = EspDevice(_FakeDevice('PROV_1', transport));
     await expectLater(device.connect(), throwsA(isA<MissingCredentials>()));
     expect(transport.disconnects, 1);
+  });
+
+  test('a disconnect that never completes keeps the original error', () async {
+    final transport = _HangingTransport();
+    final device = EspDevice(_FakeDevice('PROV_1', transport));
+    await expectLater(
+      device.connect(requestTimeout: const Duration(milliseconds: 50)),
+      throwsA(isA<ProvTimeout>()),
+    );
+    expect(transport.disconnects, 1);
+  }, timeout: const Timeout(Duration(seconds: 5)));
+
+  testWidgets('connect waits 30 seconds by default, like EspSession.open', (
+    tester,
+  ) async {
+    FakeProvDevice silent() =>
+        FakeProvDevice(securityVersion: 0)
+          ..unresponsiveEndpoints.add(ProvEndpoints.protoVer);
+    final errors = <Object>[];
+    unawaited(
+      EspDevice(_FakeDevice('PROV_1', silent()))
+          .connect()
+          .then<void>((_) {}, onError: errors.add),
+    );
+    unawaited(
+      EspSession.open(silent()).then<void>((_) {}, onError: errors.add),
+    );
+
+    await tester.pump(const Duration(seconds: 29));
+    expect(errors, isEmpty);
+    await tester.pump(const Duration(seconds: 2));
+    expect(errors, hasLength(2));
+    expect(
+      errors,
+      everyElement(
+        isA<ProvTimeout>().having(
+          (e) => e.timeout,
+          'timeout',
+          const Duration(seconds: 30),
+        ),
+      ),
+    );
+  });
+
+  test('connect bounds the handshake with requestTimeout', () async {
+    final fake = FakeProvDevice(securityVersion: 0)
+      ..unresponsiveEndpoints.add(ProvEndpoints.protoVer);
+    final device = EspDevice(_FakeDevice('PROV_1', fake));
+    const limit = Duration(milliseconds: 50);
+    await expectLater(
+      device.connect(requestTimeout: limit),
+      throwsA(isA<ProvTimeout>().having((e) => e.timeout, 'timeout', limit)),
+    );
+    expect(fake.isConnected, isFalse);
+  });
+
+  test('connect sets the default timeout of later requests', () async {
+    final fake = FakeProvDevice(securityVersion: 0);
+    final device = EspDevice(_FakeDevice('PROV_1', fake));
+    const limit = Duration(milliseconds: 50);
+    final session = await device.connect(requestTimeout: limit);
+    fake.unresponsiveEndpoints.add(ProvEndpoints.scan);
+    await expectLater(
+      session.wifi.scan(),
+      throwsA(isA<ProvTimeout>().having((e) => e.timeout, 'timeout', limit)),
+    );
+    await session.close();
+  });
+
+  test('connect passes onLog to the session', () async {
+    final events = <ProvLogEvent>[];
+    final device = EspDevice(
+      _FakeDevice('PROV_1', FakeProvDevice(securityVersion: 0)),
+    );
+    final session = await device.connect(onLog: events.add);
+    expect(events.map((e) => e.step), contains('handshake'));
+    events.clear();
+    await session.wifi.scan();
+    expect(events.map((e) => e.endpoint), contains(ProvEndpoints.scan));
+    await session.close();
+  });
+
+  test('connect passes requestTimeout to the BLE adapter', () async {
+    final platform = SilentBlePlatform();
+    UniversalBle.setInstance(platform);
+    addTearDown(() {
+      platform.release();
+      UniversalBle.timeout = const Duration(seconds: 10);
+    });
+    final device = EspDevice(
+      const UniversalBleDevice(
+        id: 'AA:BB',
+        name: 'PROV_1',
+        rssi: null,
+        serviceUuid: defaultServiceUuid,
+      ),
+    );
+    const limit = Duration(milliseconds: 300);
+    // Shorter than the request limit, so it would win if it still applied.
+    UniversalBle.timeout = const Duration(milliseconds: 50);
+    await expectLater(
+      device.connect(requestTimeout: limit),
+      throwsA(isA<ProvTimeout>().having((e) => e.timeout, 'timeout', limit)),
+    );
+    // The adapter got the same value: its read limit is that plus 1 second.
+    expect(
+      platform.readTimeout,
+      lessThanOrEqualTo(limit + const Duration(seconds: 1)),
+    );
+    expect(platform.disconnected, isTrue);
   });
 
   test('findDevice matches the exact QR name', () async {

@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -81,17 +80,26 @@ final class WifiProvisioner {
   ///
   /// Emits [WifiApplying], [WifiConnecting], any [WifiAttemptFailed], then
   /// exactly one terminal [WifiConnected] or [WifiFailed] and closes.
-  /// A disconnect after [WifiConnected] is expected (firmware auto-stop) and
-  /// ignored; a disconnect before it yields
-  /// `WifiFailed(WifiFailureReason.deviceDisconnected)`.
+  /// A disconnect or failure after [WifiConnected] is expected (firmware
+  /// auto-stop) and ignored.
+  ///
+  /// Every failure ends the stream in [WifiFailed], never in a stream error:
+  /// its `reason` says what kind, and its `error` holds the [ProvException]
+  /// when there is one. A dropped link or a closed session is
+  /// [WifiFailureReason.deviceDisconnected].
+  ///
+  /// Cancelling the subscription stops provisioning: nothing further is sent,
+  /// and a request still waiting behind another one is dropped. A request that
+  /// has already started finishes, and the future returned by `cancel`
+  /// completes after it. The session stays usable if that request succeeded.
   ///
   /// [timeout] bounds the wait for progress, not the whole flow: each new
   /// [WifiAttemptFailed] restarts it, so firmware retries that together
   /// outlast it still end in the device's own failure reason.
   ///
   /// Throws [ArgumentError] immediately for an SSID outside 1..32 UTF-8
-  /// bytes, a passphrase over 64 bytes, or a BSSID that is not 6 bytes.
-  /// Device status errors arrive as [ProvStatusException] stream errors.
+  /// bytes, a passphrase over 64 bytes, a BSSID that is not 6 bytes, or a
+  /// channel outside 0..255.
   Stream<WifiProvisionState> provision({
     required String ssid,
     required String passphrase,
@@ -114,105 +122,121 @@ final class WifiProvisioner {
     if (channel != null && (channel < 0 || channel > 255)) {
       throw ArgumentError.value(channel, 'channel', 'must be 0 to 255');
     }
-    return _provision(
-      pb.CmdSetWifiConfig(
-        ssid: ssidBytes,
-        passphrase: passBytes,
-        bssid: bssid,
-        channel: channel,
-      ),
-      timeout,
-      pollInterval,
+    final config = pb.CmdSetWifiConfig(
+      ssid: ssidBytes,
+      passphrase: passBytes,
+      bssid: bssid,
+      channel: channel,
+    );
+    return provisionStream(
+      _session,
+      steps: (run) => _provision(run, config, timeout, pollInterval),
+      failed: _failed,
     );
   }
 
   Stream<WifiProvisionState> _provision(
+    ProvisionRun run,
     pb.CmdSetWifiConfig config,
     Duration timeout,
     Duration pollInterval,
   ) async* {
-    final disconnected = Completer<void>();
-    final subscription = _session.onDisconnected.listen((_) {
-      if (!disconnected.isCompleted) disconnected.complete();
-    });
-    try {
-      yield const WifiApplying();
-      final set = await configRequest(
-        _session,
-        pb.NetworkConfigPayload(
-          msg: pb.NetworkConfigMsgType.TypeCmdSetWifiConfig,
-          cmdSetWifiConfig: config,
-        ),
-        pb.NetworkConfigMsgType.TypeRespSetWifiConfig,
-      );
-      checkStatus(set.respSetWifiConfig.status, 'Set Wi-Fi config');
-      final apply = await configRequest(
-        _session,
-        pb.NetworkConfigPayload(
-          msg: pb.NetworkConfigMsgType.TypeCmdApplyWifiConfig,
-          cmdApplyWifiConfig: pb.CmdApplyWifiConfig(),
-        ),
-        pb.NetworkConfigMsgType.TypeRespApplyWifiConfig,
-      );
-      checkStatus(apply.respApplyWifiConfig.status, 'Apply Wi-Fi config');
-      yield const WifiConnecting();
+    yield const WifiApplying();
+    final set = await configRequest(
+      _session,
+      run,
+      pb.NetworkConfigPayload(
+        msg: pb.NetworkConfigMsgType.TypeCmdSetWifiConfig,
+        cmdSetWifiConfig: config,
+      ),
+      pb.NetworkConfigMsgType.TypeRespSetWifiConfig,
+    );
+    if (run.cancelled) return;
+    checkConfigStatus(
+      _session,
+      set,
+      set.respSetWifiConfig.status,
+      'Set Wi-Fi config',
+    );
+    final apply = await configRequest(
+      _session,
+      run,
+      pb.NetworkConfigPayload(
+        msg: pb.NetworkConfigMsgType.TypeCmdApplyWifiConfig,
+        cmdApplyWifiConfig: pb.CmdApplyWifiConfig(),
+      ),
+      pb.NetworkConfigMsgType.TypeRespApplyWifiConfig,
+    );
+    if (run.cancelled) return;
+    checkConfigStatus(
+      _session,
+      apply,
+      apply.respApplyWifiConfig.status,
+      'Apply Wi-Fi config',
+    );
+    yield const WifiConnecting();
 
-      final clock = Stopwatch()..start();
-      int? lastAttemptsRemaining;
-      while (true) {
-        final response = await configRequest(
-          _session,
-          pb.NetworkConfigPayload(
-            msg: pb.NetworkConfigMsgType.TypeCmdGetWifiStatus,
-            cmdGetWifiStatus: pb.CmdGetWifiStatus(),
-          ),
-          pb.NetworkConfigMsgType.TypeRespGetWifiStatus,
+    final clock = Stopwatch()..start();
+    int? lastAttemptsRemaining;
+    while (true) {
+      final response = await configRequest(
+        _session,
+        run,
+        pb.NetworkConfigPayload(
+          msg: pb.NetworkConfigMsgType.TypeCmdGetWifiStatus,
+          cmdGetWifiStatus: pb.CmdGetWifiStatus(),
+        ),
+        pb.NetworkConfigMsgType.TypeRespGetWifiStatus,
+      );
+      if (run.cancelled) return;
+      final status = response.respGetWifiStatus;
+      checkConfigStatus(_session, response, status.status, 'Get Wi-Fi status');
+      final state = status.wifiStaState;
+      if (state == pb.WifiStationState.Connected) {
+        final c = status.wifiConnected;
+        yield WifiConnected(
+          ip4: c.ip4Addr,
+          authMode: WifiAuthMode.fromValue(c.authMode.value),
+          ssid: utf8.decode(c.ssid, allowMalformed: true),
+          bssid: Uint8List.fromList(c.bssid),
+          channel: c.channel,
         );
-        final status = response.respGetWifiStatus;
-        checkStatus(status.status, 'Get Wi-Fi status');
-        final state = status.wifiStaState;
-        if (state == pb.WifiStationState.Connected) {
-          final c = status.wifiConnected;
-          yield WifiConnected(
-            ip4: c.ip4Addr,
-            authMode: WifiAuthMode.fromValue(c.authMode.value),
-            ssid: utf8.decode(c.ssid, allowMalformed: true),
-            bssid: Uint8List.fromList(c.bssid),
-            channel: c.channel,
-          );
-          return;
-        }
-        if (state == pb.WifiStationState.ConnectionFailed) {
-          yield WifiFailed(
-            reason:
-                status.wifiFailReason == pb.WifiConnectFailedReason.AuthError
-                ? WifiFailureReason.authError
-                : WifiFailureReason.networkNotFound,
-          );
-          return;
-        }
-        if (state == pb.WifiStationState.Connecting &&
-            status.hasAttemptFailed()) {
-          final remaining = status.attemptFailed.attemptsRemaining;
-          if (remaining != lastAttemptsRemaining) {
-            lastAttemptsRemaining = remaining;
-            clock.reset();
-            yield WifiAttemptFailed(attemptsRemaining: remaining);
-          }
-        }
-        if (clock.elapsed >= timeout) {
-          yield const WifiFailed(reason: WifiFailureReason.timeout);
-          return;
-        }
-        if (await waitOrDisconnect(pollInterval, disconnected.future)) {
-          yield const WifiFailed(reason: WifiFailureReason.deviceDisconnected);
-          return;
+        return;
+      }
+      if (state == pb.WifiStationState.ConnectionFailed) {
+        yield WifiFailed(
+          reason: status.wifiFailReason == pb.WifiConnectFailedReason.AuthError
+              ? WifiFailureReason.authError
+              : WifiFailureReason.networkNotFound,
+        );
+        return;
+      }
+      if (state == pb.WifiStationState.Connecting &&
+          status.hasAttemptFailed()) {
+        final remaining = status.attemptFailed.attemptsRemaining;
+        if (remaining != lastAttemptsRemaining) {
+          lastAttemptsRemaining = remaining;
+          clock.reset();
+          yield WifiAttemptFailed(attemptsRemaining: remaining);
         }
       }
-    } on DeviceDisconnected {
-      yield const WifiFailed(reason: WifiFailureReason.deviceDisconnected);
-    } finally {
-      await subscription.cancel();
+      if (clock.elapsed >= timeout) {
+        yield const WifiFailed(reason: WifiFailureReason.timeout);
+        return;
+      }
+      await run.pause(pollInterval);
+      if (run.cancelled) return;
     }
   }
+
+  static WifiProvisionState _failed(ProvException error) => WifiFailed(
+    reason: failureReason(
+      error,
+      deviceDisconnected: WifiFailureReason.deviceDisconnected,
+      requestTimeout: WifiFailureReason.requestTimeout,
+      transportError: WifiFailureReason.transportError,
+      protocolError: WifiFailureReason.protocolError,
+    ),
+    error: error,
+  );
 }

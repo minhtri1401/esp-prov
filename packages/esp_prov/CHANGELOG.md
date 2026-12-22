@@ -1,3 +1,31 @@
+## 0.2.0
+
+Breaking changes:
+
+- Requires `esp_prov_core` and `esp_prov_ble_universal` ^0.2.0. This package
+  re-exports `esp_prov_core`, so its changes reach your app too. See the
+  [esp_prov_core changelog](https://pub.dev/packages/esp_prov_core/changelog).
+- `provision()` reports every runtime failure as a final `WifiFailed` or
+  `ThreadFailed` with `error` set. It no longer emits stream errors, so handle
+  failures in the state switch.
+- New `ProvTimeout` exception. `requestTimeout` is 30 seconds by default. With
+  the default BLE scanner it also limits the BLE writes and reads, in place of
+  the 10 second limit of `universal_ble`.
+- New failure reasons: `requestTimeout`, `transportError` and `protocolError`
+  for `WifiFailureReason` and `ThreadFailureReason`.
+
+Added:
+
+- `EspDevice.connect` accepts `requestTimeout` and `onLog`.
+
+Fixed:
+
+- When `EspDevice.connect` fails, closing the link is limited to
+  `requestTimeout`. Before, a disconnect that never finished kept the error
+  from reaching the app.
+- A wrong passphrase is reported as `authError` rather than `timeout` when the
+  firmware's retries take longer than 30 seconds.
+
 ## 0.1.1
 
 - Expanded README: install, platform setup, package overview, firmware

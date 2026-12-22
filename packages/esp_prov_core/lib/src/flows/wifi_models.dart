@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'package:esp_prov_core/src/errors/prov_exception.dart';
+
 /// Wi-Fi authentication mode (network_constants.proto `WifiAuthMode`).
 enum WifiAuthMode {
   /// `Open = 0`.
@@ -73,11 +75,25 @@ enum WifiFailureReason {
   /// SSID not found (`WifiConnectFailedReason.WifiNetworkNotFound`).
   networkNotFound,
 
-  /// The device made no progress for `timeout`.
+  /// The device answers but made no progress for `timeout`. Contrast with
+  /// [requestTimeout].
   timeout,
 
-  /// The link dropped before the device reported `Connected`.
+  /// The link dropped, or the session was closed, before the device reported
+  /// `Connected`.
   deviceDisconnected,
+
+  /// The device stopped answering: one request passed the session's
+  /// `requestTimeout`. The error is a [ProvTimeout]; close the session and
+  /// open a new one.
+  requestTimeout,
+
+  /// The transport failed to send or receive: a [TransportException].
+  transportError,
+
+  /// The exchange itself failed, e.g. a device status error or a response that
+  /// could not be decrypted. The state's `error` says which.
+  protocolError,
 }
 
 /// Progress of `WifiProvisioner.provision`.
@@ -136,8 +152,12 @@ final class WifiConnected extends WifiProvisionState {
 /// Terminal: provisioning did not succeed.
 final class WifiFailed extends WifiProvisionState {
   /// Creates the state.
-  const new({required this.reason});
+  const new({required this.reason, this.error});
 
   /// Why it failed.
   final WifiFailureReason reason;
+
+  /// The exception behind the failure. Null when the device reported the
+  /// result itself, and for [WifiFailureReason.timeout].
+  final ProvException? error;
 }

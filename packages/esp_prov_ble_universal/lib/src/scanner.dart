@@ -25,12 +25,12 @@ final class UniversalBleScanner implements ProvScanner {
   final bool androidLegacyScan;
 
   @override
-  Stream<DiscoveredDevice> scan({String namePrefix = 'PROV_'}) {
+  Stream<UniversalBleDevice> scan({String namePrefix = 'PROV_'}) {
     final prefix = namePrefix.toLowerCase();
     final seen = <String>{};
     StreamSubscription<BleDevice>? subscription;
-    late final StreamController<DiscoveredDevice> controller;
-    controller = StreamController<DiscoveredDevice>(
+    late final StreamController<UniversalBleDevice> controller;
+    controller = StreamController<UniversalBleDevice>(
       onListen: () {
         subscription = UniversalBle.scanStream.listen((device) {
           final name = device.name ?? '';
@@ -94,9 +94,14 @@ final class UniversalBleDevice implements DiscoveredDevice {
   @override
   final String serviceUuid;
 
+  /// Connects with [UniversalBleTransport.connect]. [requestTimeout] limits
+  /// each BLE message; give `EspSession.open` the same value.
   @override
-  Future<UniversalBleTransport> connect() => UniversalBleTransport.connect(
+  Future<UniversalBleTransport> connect({
+    Duration requestTimeout = const Duration(seconds: 30),
+  }) => UniversalBleTransport.connect(
     id,
     advertisedServiceUuid: serviceUuid.isEmpty ? null : serviceUuid,
+    requestTimeout: requestTimeout,
   );
 }

@@ -60,6 +60,14 @@ void main() {
     expect(info.secVer, 2);
   });
 
+  test('non-finite numbers are treated as missing', () {
+    final info = DeviceInfo.parse(
+      '{"prov":{"ver":"v1.1","sec_ver":1e999,"sec_patch_ver":-1e999}}',
+    );
+    expect(info.secVer, 1);
+    expect(info.secPatchVer, 0);
+  });
+
   test('truncated JSON throws FormatException', () {
     expect(
       () => DeviceInfo.parse('{"prov":{"ver":"v1.1"'),

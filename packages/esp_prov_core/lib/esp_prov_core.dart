@@ -18,5 +18,6 @@ export 'src/security/security_scheme.dart';
 export 'src/session/device_info.dart';
 export 'src/session/esp_session.dart';
 export 'src/session/prov_credentials.dart';
+export 'src/session/prov_log.dart';
 export 'src/transport/prov_transport.dart';
 export 'src/transport/serial_queue.dart';

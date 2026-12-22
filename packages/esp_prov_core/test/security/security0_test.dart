@@ -69,4 +69,21 @@ void main() {
       throwsA(isA<HandshakeFailed>()),
     );
   });
+
+  // Bytes on which protobuf.dart throws something other than its own
+  // `InvalidProtocolBufferException`.
+  for (final (name, bytes) in [
+    ('out of range', [42, 244, 198, 251, 219, 15]),
+    ('invalid', [90, 170, 237, 144, 190, 59]),
+  ]) {
+    test('a malformed ($name) reply throws HandshakeFailed', () async {
+      final transport = ReplayTransport([
+        Exchange('prov-session', null, bytes),
+      ]);
+      await expectLater(
+        Security0().handshake(transport),
+        throwsA(isA<HandshakeFailed>()),
+      );
+    });
+  }
 }

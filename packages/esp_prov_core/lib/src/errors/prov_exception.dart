@@ -13,6 +13,8 @@ sealed class ProvException implements Exception {
   String toString() {
     final name = switch (this) {
       TransportException() => 'TransportException',
+      ProvTimeout() => 'ProvTimeout',
+      SessionClosed() => 'SessionClosed',
       DeviceDisconnected() => 'DeviceDisconnected',
       UnknownEndpoint() => 'UnknownEndpoint',
       UnsupportedCapability() => 'UnsupportedCapability',
@@ -36,10 +38,36 @@ final class TransportException extends ProvException {
   final Object? cause;
 }
 
+/// The device or the link did not answer in time.
+///
+/// The session cannot be used afterwards: close it and open a new one.
+final class ProvTimeout extends ProvException {
+  /// Creates a timeout for [endpoint] after [timeout].
+  new(this.endpoint, this.timeout)
+    : super(
+        '"$endpoint" did not complete within ${timeout.inMilliseconds} ms. '
+        'Close the session and open a new one.',
+      );
+
+  /// The endpoint that did not answer, or `disconnect` when closing the link
+  /// did not finish.
+  final String endpoint;
+
+  /// The time limit that expired.
+  final Duration timeout;
+}
+
 /// The link to the device dropped.
 final class DeviceDisconnected extends ProvException {
   /// Creates a disconnect error.
   const new([super.message = 'The device disconnected.']);
+}
+
+/// The session was closed by `EspSession.close` while or before the request
+/// ran.
+final class SessionClosed extends DeviceDisconnected {
+  /// Creates a closed-session error.
+  const new([super.message = 'The session is closed.']);
 }
 
 /// The device does not expose the requested protocomm endpoint.

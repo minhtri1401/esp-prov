@@ -82,6 +82,8 @@ final class DeviceInfo {
   bool hasCapability(String capability) => capabilities.contains(capability);
 
   static int? _asInt(Object? value) => switch (value) {
+    // First, because on the web infinity may pass for an int.
+    final num v when !v.isFinite => null,
     final int v => v,
     final num v => v.toInt(),
     final String v => int.tryParse(v),

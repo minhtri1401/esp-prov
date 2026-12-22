@@ -42,7 +42,7 @@ class _SessionPageState extends State<SessionPage> {
   @override
   void dispose() {
     unawaited(_disconnects?.cancel());
-    unawaited(_session.close());
+    _session.close().ignore();
     _ssid.dispose();
     _passphrase.dispose();
     _custom.dispose();
@@ -84,7 +84,10 @@ class _SessionPageState extends State<SessionPage> {
         WifiAttemptFailed(:final attemptsRemaining) =>
           'Attempt failed, $attemptsRemaining left',
         WifiConnected(:final ip4, :final ssid) => 'Connected to $ssid as $ip4',
-        WifiFailed(:final reason) => 'Failed: ${reason.name}',
+        WifiFailed(:final reason, :final error) =>
+          error == null
+              ? 'Failed: ${reason.name}'
+              : 'Failed: ${reason.name}: ${error.message}',
       });
     }
   });

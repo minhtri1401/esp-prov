@@ -2,7 +2,7 @@ name: esp_prov_ble_universal
 description: >-
   Bluetooth LE transport for esp_prov_core built on universal_ble: scanning,
   endpoint discovery and serialised protocomm transactions on six platforms.
-version: 0.1.0
+version: 0.2.0
 repository: https://github.com/minhtri1401/esp-prov/tree/main/packages/esp_prov_ble_universal
 issue_tracker: https://github.com/minhtri1401/esp-prov/issues
 topics:
@@ -18,7 +18,7 @@ environment:
   flutter: ">=3.47.0"
 
 dependencies:
-  esp_prov_core: ^0.1.0
+  esp_prov_core: ^0.2.0
   flutter:
     sdk: flutter
   universal_ble: ^2.2.0

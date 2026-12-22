@@ -13,6 +13,11 @@ const exampleServiceUuid = '021a9004-0382-4aea-bff4-6b3f1c5adfb4';
 
 const _bluetoothBaseSuffix = '-0000-1000-8000-00805f9b34fb';
 
+/// Added to `requestTimeout` for the BLE commands, so that the timer of
+/// `EspSession`, started a little earlier with the same value, fires first and
+/// the caller gets `ProvTimeout` rather than [TransportException].
+const _timeoutGrace = Duration(seconds: 1);
+
 /// Picks the provisioning service: the advertised UUID, then
 /// [defaultServiceUuid], then [exampleServiceUuid], then the only
 /// non-standard service if exactly one exists. Returns null otherwise.
@@ -44,7 +49,7 @@ BleService? pickProvisioningService(
 /// Each [send] is a write-with-response followed by a read of the same
 /// characteristic. Calls are serialised so transactions never interleave.
 final class UniversalBleTransport implements ProvTransport {
-  new _(this.deviceId, this.serviceUuid, EndpointMap map)
+  new _(this.deviceId, this.serviceUuid, EndpointMap map, this._sendLimit)
     : _characteristics = map.characteristics,
       warnings = List.unmodifiable(map.warnings) {
     _connectionSubscription = UniversalBle.connectionStream(deviceId)
@@ -56,15 +61,26 @@ final class UniversalBleTransport implements ProvTransport {
   /// Connects to [deviceId], requests a 512-byte MTU on Android, discovers
   /// services and maps endpoint names to characteristics.
   ///
-  /// Throws [TransportException] when the connection fails or no
-  /// provisioning service is found.
+  /// [timeout] limits the connection attempt. An earlier write or read for
+  /// [deviceId] that has not finished is waited for first, within the same
+  /// limit, so that it cannot run on the new link.
+  ///
+  /// [requestTimeout] limits each [send]; the write and the read share it, plus
+  /// 1 second of grace. Give `EspSession.open` the same value, so that a silent
+  /// device fails with `ProvTimeout`. A longer `session.request(timeout:)` is
+  /// still capped by this value.
+  ///
+  /// Throws [TransportException] when an earlier command does not finish in
+  /// time, the connection fails or no provisioning service is found.
   static Future<UniversalBleTransport> connect(
     String deviceId, {
     String? advertisedServiceUuid,
     Duration timeout = const Duration(seconds: 20),
+    Duration requestTimeout = const Duration(seconds: 30),
   }) async {
+    final left = await _waitForEarlierSends(deviceId, timeout);
     try {
-      await UniversalBle.connect(deviceId, timeout: timeout);
+      await UniversalBle.connect(deviceId, timeout: left);
     } on Object catch (e) {
       throw TransportException('Could not connect to $deviceId.', cause: e);
     }
@@ -97,16 +113,66 @@ final class UniversalBleTransport implements ProvTransport {
           userDescriptionUuid,
         ),
       );
-      return UniversalBleTransport._(deviceId, serviceUuid, map);
+      return UniversalBleTransport._(
+        deviceId,
+        serviceUuid,
+        map,
+        requestTimeout + _timeoutGrace,
+      );
     } on Object catch (e) {
       try {
-        await UniversalBle.disconnect(deviceId);
+        await _disconnectNow(deviceId);
       } on Object {
         // Best effort: the original error must win.
       }
       if (e is ProvException) rethrow;
       throw TransportException('Connecting to $deviceId failed: $e', cause: e);
     }
+  }
+
+  /// Writes and reads handed to universal_ble and not yet finished, by device
+  /// id. A command stays in its queue after the transport has disconnected.
+  static final Map<String, Set<Future<void>>> _unfinished = {};
+
+  static Future<T> _track<T>(String deviceId, Future<T> command) {
+    late final Future<void> settled;
+    void forget() {
+      final pending = _unfinished[deviceId]?..remove(settled);
+      if (pending != null && pending.isEmpty) _unfinished.remove(deviceId);
+    }
+
+    settled = command.then<void>(
+      (_) => forget(),
+      onError: (Object _) => forget(),
+    );
+    (_unfinished[deviceId] ??= {}).add(settled);
+    return command;
+  }
+
+  /// Waits until [deviceId] has no unfinished command and returns what is left
+  /// of [timeout].
+  static Future<Duration> _waitForEarlierSends(
+    String deviceId,
+    Duration timeout,
+  ) async {
+    if (!_unfinished.containsKey(deviceId)) return timeout;
+    TransportException gaveUp() => TransportException(
+      'Could not connect to $deviceId: an earlier command for this device '
+      'has not finished.',
+    );
+    final elapsed = Stopwatch()..start();
+    Duration left() {
+      final rest = timeout - elapsed.elapsed;
+      if (rest <= Duration.zero) throw gaveUp();
+      return rest;
+    }
+
+    // Another transport of this device may hand over more while we wait.
+    while (_unfinished.containsKey(deviceId)) {
+      await Future.wait<void>([...?_unfinished[deviceId]])
+          .timeout(left(), onTimeout: () => throw gaveUp());
+    }
+    return left();
   }
 
   /// Platform device id.
@@ -117,6 +183,9 @@ final class UniversalBleTransport implements ProvTransport {
 
   /// Problems found during endpoint discovery, e.g. unnamed characteristics.
   final List<String> warnings;
+
+  /// Time limit of one [send], shared by its write and its read.
+  final Duration _sendLimit;
 
   final Map<String, String> _characteristics;
   final SerialQueue _queue = SerialQueue();
@@ -141,13 +210,30 @@ final class UniversalBleTransport implements ProvTransport {
         final characteristic = _characteristics[endpoint];
         if (characteristic == null) throw UnknownEndpoint(endpoint);
         try {
-          await UniversalBle.write(
+          final elapsed = Stopwatch()..start();
+          await _track(
             deviceId,
-            serviceUuid,
-            characteristic,
-            request,
+            UniversalBle.write(
+              deviceId,
+              serviceUuid,
+              characteristic,
+              request,
+              timeout: _sendLimit,
+            ),
           );
-          return await UniversalBle.read(deviceId, serviceUuid, characteristic);
+          if (!_connected) throw const DeviceDisconnected();
+          final left = _sendLimit - elapsed.elapsed;
+          return await _track(
+            deviceId,
+            UniversalBle.read(
+              deviceId,
+              serviceUuid,
+              characteristic,
+              timeout: left > Duration.zero
+                  ? left
+                  : const Duration(milliseconds: 1),
+            ),
+          );
         } on Object catch (e) {
           // The GATT error can arrive before the disconnect event; ask the
           // platform so a dropped link is always reported as a disconnect.
@@ -173,8 +259,17 @@ final class UniversalBleTransport implements ProvTransport {
   Future<void> disconnect() async {
     if (!_connected) return;
     _markDisconnected();
-    await UniversalBle.disconnect(deviceId);
+    await _disconnectNow(deviceId);
   }
+
+  /// Disconnects in a queue of its own, so a hung read or write does not hold
+  /// it back. The id must differ from `global` and from the device id, which
+  /// universal_ble uses for its own queues.
+  static Future<void> _disconnectNow(String deviceId) =>
+      UniversalBle.disconnect(
+        deviceId,
+        queueId: 'esp_prov.disconnect.$deviceId',
+      );
 
   void _markDisconnected() {
     if (!_connected) return;

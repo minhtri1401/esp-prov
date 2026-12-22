@@ -5,7 +5,7 @@ over Bluetooth LE using Espressif's Unified Provisioning protocol. It implements
 Security 0, 1 and 2 without native SDKs, sends Wi-Fi or Thread credentials, and
 runs on Android, iOS, macOS, Windows, Linux and Web.
 
-Last updated: 2026-10-12. Licence: BSD-3-Clause, see LICENSE. Source:
+Last updated: 2026-12-22. Licence: BSD-3-Clause, see LICENSE. Source:
 [github.com/minhtri1401/esp-prov](https://github.com/minhtri1401/esp-prov).
 It is published on pub.dev as [`esp_prov`](https://pub.dev/packages/esp_prov).
 
@@ -121,8 +121,10 @@ As of October 2026 no other Dart package implemented Security 2.
 
 ## How is it tested?
 
-The core has 138 tests, the BLE adapter 19, the facade 7 and the example app 4
-widget tests. Cryptographic and protocol fixtures are generated from
+The core has 254 tests, the BLE adapter 35, the facade 13 and the example app 4
+widget tests. The core example (`packages/esp_prov_core/example`) runs against
+`FakeProvDevice` from `esp_prov_core/testing.dart`, so it needs no hardware.
+Cryptographic and protocol fixtures are generated from
 Espressif's own [esp_prov tool](https://github.com/espressif/idf-extra-components/tree/master/network_provisioning/tool/esp_prov),
 so encoded messages are checked byte for byte against the reference
 implementation. On hardware, the stock `wifi_prov_mgr` example (ESP-IDF 5.4)
@@ -151,10 +153,11 @@ harmless, so keep it in a `finally` block.
 
 ### How are a wrong password or unknown SSID reported?
 
-They are states, not exceptions. The stream emits
-`WifiFailed(reason: WifiFailureReason.authError)` or `networkNotFound`.
-Protocol faults, such as a wrong proof of possession (`PopMismatch`), are
-subclasses of the sealed `ProvException`.
+Failures during provisioning arrive as a final `WifiFailed` state, not as
+exceptions. A wrong passphrase or unknown SSID gives
+`WifiFailed(reason: WifiFailureReason.authError)` or `networkNotFound`. A wrong
+proof of possession is thrown by `connect()` as `PopMismatch`, a subclass of the
+sealed `ProvException`.
 
 ### Does it support Thread?
 

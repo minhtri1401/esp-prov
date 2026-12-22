@@ -75,14 +75,42 @@ final class EspDevice {
   /// firmware declares and returns the session. The link is closed again if
   /// any step fails.
   ///
+  /// [requestTimeout] bounds each message of the handshake, and is the
+  /// session's default request limit. It does not cover the BLE connection
+  /// attempt, which has its own limit. If `connect` fails, closing the link can
+  /// take up to one more [requestTimeout].
+  ///
+  /// With the default BLE scanner, this one setting also limits the BLE writes
+  /// and reads of each message, so a longer `session.request(timeout:)` is
+  /// still capped by it. A custom scanner's transport keeps its own limits.
+  ///
+  /// Reconnecting to a device whose last request is still hanging waits for
+  /// that request, and throws [TransportException] if it has not finished
+  /// within the connection limit. Trying again later works.
+  ///
+  /// [onLog] receives a [ProvLogEvent] for each message and milestone of the
+  /// session. Events never contain payloads or credentials.
+  ///
   /// See [EspSession.open] for the errors thrown.
-  Future<EspSession> connect({ProvCredentials? credentials}) async {
-    final transport = await discovered.connect();
+  Future<EspSession> connect({
+    ProvCredentials? credentials,
+    Duration requestTimeout = const Duration(seconds: 30),
+    void Function(ProvLogEvent event)? onLog,
+  }) async {
+    final device = discovered;
+    final transport = device is UniversalBleDevice
+        ? await device.connect(requestTimeout: requestTimeout)
+        : await device.connect();
     try {
-      return await EspSession.open(transport, credentials: credentials);
+      return await EspSession.open(
+        transport,
+        credentials: credentials,
+        requestTimeout: requestTimeout,
+        onLog: onLog,
+      );
     } on Object {
       try {
-        await transport.disconnect();
+        await transport.disconnect().timeout(requestTimeout);
       } on Object {
         // Best effort: the original error wins.
       }

@@ -17,7 +17,6 @@ import 'package:esp_prov_core/src/proto/sec2.pb.dart' as pb;
 import 'package:esp_prov_core/src/proto/session.pb.dart' as pb;
 import 'package:esp_prov_core/src/transport/prov_transport.dart';
 import 'package:meta/meta.dart';
-import 'package:protobuf/protobuf.dart' show InvalidProtocolBufferException;
 
 part 'security0.dart';
 part 'security1.dart';
@@ -53,8 +52,13 @@ Future<pb.SessionData> _exchange(
   );
   try {
     return pb.SessionData.fromBuffer(response);
-  } on InvalidProtocolBufferException catch (e) {
-    throw HandshakeFailed('Malformed prov-session response: ${e.message}');
+    // On garbled bytes protobuf.dart throws RangeError and ArgumentError as
+    // well as InvalidProtocolBufferException.
+  } on Object catch (e) {
+    // Only the type: the error text may quote the received bytes.
+    throw HandshakeFailed(
+      'Malformed prov-session response (${e.runtimeType}).',
+    );
   }
 }
 

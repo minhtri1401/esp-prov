@@ -298,26 +298,27 @@ void main() {
       },
     );
 
-    test('a device status error surfaces as ProvStatusException', () async {
+    test('a device status error ends with protocolError', () async {
       final (_, wifi) = await _open({
         'prov-config': configHandler(
           setStatus: pb.Status.InvalidArgument,
           wifiStatuses: [_connected],
         ),
       });
-      await expectLater(
-        _provision(wifi),
-        emitsInOrder([
-          isA<WifiApplying>(),
-          emitsError(
-            isA<ProvStatusException>().having(
-              (e) => e.status,
-              'status',
-              ProvStatus.invalidArgument,
+      expect(await _provision(wifi).toList(), [
+        isA<WifiApplying>(),
+        isA<WifiFailed>()
+            .having((s) => s.reason, 'reason', WifiFailureReason.protocolError)
+            .having(
+              (s) => s.error,
+              'error',
+              isA<ProvStatusException>().having(
+                (e) => e.status,
+                'status',
+                ProvStatus.invalidArgument,
+              ),
             ),
-          ),
-        ]),
-      );
+      ]);
     });
 
     test('rejects invalid credentials before talking to the device', () async {
