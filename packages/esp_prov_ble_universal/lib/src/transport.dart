@@ -121,7 +121,7 @@ final class UniversalBleTransport implements ProvTransport {
       );
     } on Object catch (e) {
       try {
-        await _disconnectNow(deviceId);
+        await UniversalBle.disconnect(deviceId);
       } on Object {
         // Best effort: the original error must win.
       }
@@ -130,22 +130,23 @@ final class UniversalBleTransport implements ProvTransport {
     }
   }
 
-  /// Writes and reads handed to universal_ble and not yet finished, by device
-  /// id. A command stays in its queue after the transport has disconnected.
+  /// Writes and reads handed to universal_ble and not yet finished, by
+  /// canonical device id. A running command is not interrupted by a disconnect.
   static final Map<String, Set<Future<void>>> _unfinished = {};
 
   static Future<T> _track<T>(String deviceId, Future<T> command) {
+    final id = UniversalBle.canonicalDeviceId(deviceId);
     late final Future<void> settled;
     void forget() {
-      final pending = _unfinished[deviceId]?..remove(settled);
-      if (pending != null && pending.isEmpty) _unfinished.remove(deviceId);
+      final pending = _unfinished[id]?..remove(settled);
+      if (pending != null && pending.isEmpty) _unfinished.remove(id);
     }
 
     settled = command.then<void>(
       (_) => forget(),
       onError: (Object _) => forget(),
     );
-    (_unfinished[deviceId] ??= {}).add(settled);
+    (_unfinished[id] ??= {}).add(settled);
     return command;
   }
 
@@ -155,7 +156,8 @@ final class UniversalBleTransport implements ProvTransport {
     String deviceId,
     Duration timeout,
   ) async {
-    if (!_unfinished.containsKey(deviceId)) return timeout;
+    final id = UniversalBle.canonicalDeviceId(deviceId);
+    if (!_unfinished.containsKey(id)) return timeout;
     TransportException gaveUp() => TransportException(
       'Could not connect to $deviceId: an earlier command for this device '
       'has not finished.',
@@ -168,8 +170,8 @@ final class UniversalBleTransport implements ProvTransport {
     }
 
     // Another transport of this device may hand over more while we wait.
-    while (_unfinished.containsKey(deviceId)) {
-      await Future.wait<void>([...?_unfinished[deviceId]])
+    while (_unfinished.containsKey(id)) {
+      await Future.wait<void>([...?_unfinished[id]])
           .timeout(left(), onTimeout: () => throw gaveUp());
     }
     return left();
@@ -235,6 +237,17 @@ final class UniversalBleTransport implements ProvTransport {
             ),
           );
         } on Object catch (e) {
+          // A disconnect of this device cancels the commands still waiting in
+          // universal_ble's queue, before the link is reported down. Give the
+          // report a moment; `clearQueue` cancels too and leaves the link up.
+          if (_connected &&
+              e is UniversalBleException &&
+              e.code == UniversalBleErrorCode.operationCancelled) {
+            await onDisconnected.first.timeout(
+              const Duration(seconds: 1),
+              onTimeout: () {},
+            );
+          }
           // The GATT error can arrive before the disconnect event; ask the
           // platform so a dropped link is always reported as a disconnect.
           if (_connected && !await _stillConnected()) _markDisconnected();
@@ -246,9 +259,15 @@ final class UniversalBleTransport implements ProvTransport {
         }
       });
 
+  /// Asks in a queue of its own, so a hung read or write does not hold the
+  /// question back. The id must differ from `global` and from the device id,
+  /// which universal_ble uses for its own queues.
   Future<bool> _stillConnected() async {
     try {
-      return await UniversalBle.getConnectionState(deviceId) ==
+      return await UniversalBle.getConnectionState(
+            deviceId,
+            queueId: 'esp_prov.state.$deviceId',
+          ) ==
           BleConnectionState.connected;
     } on Object catch (_) {
       return false;
@@ -259,17 +278,8 @@ final class UniversalBleTransport implements ProvTransport {
   Future<void> disconnect() async {
     if (!_connected) return;
     _markDisconnected();
-    await _disconnectNow(deviceId);
+    await UniversalBle.disconnect(deviceId);
   }
-
-  /// Disconnects in a queue of its own, so a hung read or write does not hold
-  /// it back. The id must differ from `global` and from the device id, which
-  /// universal_ble uses for its own queues.
-  static Future<void> _disconnectNow(String deviceId) =>
-      UniversalBle.disconnect(
-        deviceId,
-        queueId: 'esp_prov.disconnect.$deviceId',
-      );
 
   void _markDisconnected() {
     if (!_connected) return;

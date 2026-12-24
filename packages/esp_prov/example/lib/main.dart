@@ -1,6 +1,6 @@
 import 'package:esp_prov/esp_prov.dart';
 import 'package:esp_prov_example/home_page.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:universal_ble/universal_ble.dart';
 
 void main() {

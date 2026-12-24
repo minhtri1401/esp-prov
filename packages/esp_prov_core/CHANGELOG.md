@@ -1,3 +1,7 @@
+## 0.2.1
+
+- Fixes two analyzer hints reported by newer Dart SDKs. No behaviour change.
+
 ## 0.2.0
 
 Breaking changes:

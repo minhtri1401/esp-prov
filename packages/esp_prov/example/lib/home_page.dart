@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:esp_prov/esp_prov.dart';
 import 'package:esp_prov_example/main.dart';
 import 'package:esp_prov_example/session_page.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 enum CredentialKind { none, pop, security2 }
 

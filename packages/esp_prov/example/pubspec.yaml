@@ -10,10 +10,11 @@ environment:
   flutter: ">=3.47.0"
 
 dependencies:
-  esp_prov: ^0.2.0
+  esp_prov: ^0.3.0
   flutter:
     sdk: flutter
-  universal_ble: ^2.2.0
+  material_ui: ^1.4.0
+  universal_ble: ^3.4.0
 
 dev_dependencies:
   flutter_test:

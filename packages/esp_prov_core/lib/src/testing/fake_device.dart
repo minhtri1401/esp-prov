@@ -130,13 +130,13 @@ final class FakeDevice implements ProvTransport {
   Future<Uint8List> _decrypt(Uint8List data) => switch (_info.secVer) {
     1 => _ctr.apply(data),
     2 => _gcm.decrypt(data),
-    _ => Future.value(data),
+    _ => Future.syncValue(data),
   };
 
   Future<Uint8List> _encrypt(Uint8List data) => switch (_info.secVer) {
     1 => _ctr.apply(data),
     2 => _gcm.encrypt(data),
-    _ => Future.value(data),
+    _ => Future.syncValue(data),
   };
 
   Uint8List _randomBytes(int n) =>

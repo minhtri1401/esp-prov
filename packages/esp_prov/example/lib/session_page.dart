@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:esp_prov/esp_prov.dart';
 import 'package:esp_prov_example/main.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class SessionPage extends StatefulWidget {
   const new({required this.name, required this.session, super.key});

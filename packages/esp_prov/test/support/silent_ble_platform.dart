@@ -48,8 +48,9 @@ class SilentBlePlatform extends UniversalBlePlatform {
   @override
   Future<List<BleService>> discoverServices(
     String deviceId,
-    bool withDescriptors,
-  ) async => [
+    bool withDescriptors, {
+    DiscoverServicesPlatformConfig? platformConfig,
+  }) async => [
     BleService('1775244d-6b43-439b-877c-060f2d9bed07', [
       BleCharacteristic('1775ff53-6b43-439b-877c-060f2d9bed07', const [], [
         BleDescriptor('2901'),

@@ -172,7 +172,7 @@ endpoints through the 0x2901 descriptor, so firmware must expose it.
 
 ### Which Flutter and Dart versions are required?
 
-Dart 3.13 and Flutter 3.47 or newer. The repository pins Flutter 3.47.5 with
+Dart 3.13 and Flutter 3.47 or newer. The repository pins Flutter 3.50.4 with
 FVM. `esp_prov_core` needs only Dart and has no Flutter imports.
 
 ### Who requests Bluetooth permissions?
@@ -188,12 +188,12 @@ SoftAP (HTTP) transport can be added later without changing the core.
 
 ## Development
 
-The toolchain is pinned with [FVM](https://fvm.app) to Flutter 3.47.5
+The toolchain is pinned with [FVM](https://fvm.app) to Flutter 3.50.4
 (Dart 3.13). FVM 3 reads `.fvmrc`; FVM 2.x needs the local link once:
 
 ```bash
-fvm use 3.47.5 --force   # FVM 2.x; with FVM 3 run `fvm install` instead
-fvm dart --version       # Dart SDK version: 3.13.x
+fvm use 3.50.4 --force   # FVM 2.x; with FVM 3 run `fvm install` instead
+fvm dart --version       # Dart SDK version: 3.14.x
 tool/check.sh            # pub get, format check, analyze, tests for every package
 ```
 

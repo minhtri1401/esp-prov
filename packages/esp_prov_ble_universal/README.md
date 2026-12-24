@@ -41,12 +41,16 @@ a silent device gives `ProvTimeout`. Without a session, `send` fails with
 the value given at connect. `UniversalBle.timeout` does not change the limit of
 these writes and reads.
 
-`disconnect` is immediate. A new connection can still wait for a hung command,
-because `universal_ble` runs all commands in one queue by default. The wait is
-up to that command's `requestTimeout` plus one second, for each hung command
-ahead. For the same device id, `connect` waits at most its `timeout` for earlier
-writes and reads, then throws `TransportException`. Apps that talk to several
-devices at once can set `UniversalBle.queueType = QueueType.perDevice`.
+`disconnect` is immediate. It cancels the commands for that device that
+`universal_ble` has not started yet; a running read or write is not
+interrupted. By default `universal_ble` keeps one queue per device on Android,
+Web and Linux, and runs commands in parallel on iOS, macOS and Windows, so a
+hung command of one device does not hold up another, unless the app sets
+`UniversalBle.queueType = QueueType.global`. For the same device id, in either
+case, `connect` waits at most its `timeout` for reads and writes that have not
+finished, then throws `TransportException`. Under `QueueType.global`, the MTU
+request and service discovery of a new connection can still wait behind another
+device's hung command, and `timeout` does not cover that wait.
 
 Most apps should use [`esp_prov`](https://pub.dev/packages/esp_prov)
 instead. Permissions and platform setup are described there; this package

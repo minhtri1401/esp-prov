@@ -11,7 +11,7 @@ typedef Responder = FutureOr<List<int>> Function(Uint8List written);
 ///
 /// Install with `UniversalBle.setInstance(FakeBlePlatform(...))`. Methods the
 /// adapter never calls fall through to [noSuchMethod], so the fake keeps
-/// compiling if a universal_ble 2.x release adds platform methods.
+/// compiling if a universal_ble 3.x release adds platform methods.
 class FakeBlePlatform extends UniversalBlePlatform {
   /// Creates a fake with one connectable device exposing [services].
   new({
@@ -85,12 +85,25 @@ class FakeBlePlatform extends UniversalBlePlatform {
   /// Platform options passed to the last `startScan`.
   PlatformConfig? lastScanConfig;
 
+  /// Fails only the oldest hung write or read.
+  void releaseFirstHung() =>
+      _hung.removeAt(0).completeError(Exception('GATT: released'));
+
+  /// Makes `disconnect` return without closing the link or reporting it, like
+  /// a native stack that has not dropped it yet.
+  bool slowDisconnect = false;
+
   final Map<String, Uint8List> _lastWritten = {};
+
+  /// Lower-case ids: callers may spell one device in either case.
   final Set<String> _connected = {};
+
+  bool _isConnected(String deviceId) =>
+      _connected.contains(deviceId.toLowerCase());
 
   /// Simulates the peripheral dropping the link.
   void dropLink(String deviceId) {
-    _connected.remove(deviceId);
+    _connected.remove(deviceId.toLowerCase());
     updateConnection(deviceId, false);
   }
 
@@ -103,20 +116,21 @@ class FakeBlePlatform extends UniversalBlePlatform {
   }) async {
     log.add('connect');
     connectTimeouts.add(connectionTimeout);
-    _connected.add(deviceId);
+    _connected.add(deviceId.toLowerCase());
     updateConnection(deviceId, true);
   }
 
   @override
   Future<void> disconnect(String deviceId) async {
     log.add('disconnect');
-    _connected.remove(deviceId);
+    if (slowDisconnect) return;
+    _connected.remove(deviceId.toLowerCase());
     updateConnection(deviceId, false);
   }
 
   @override
   Future<BleConnectionState> getConnectionState(String deviceId) async =>
-      _connected.contains(deviceId)
+      _isConnected(deviceId)
       ? BleConnectionState.connected
       : BleConnectionState.disconnected;
 
@@ -129,8 +143,9 @@ class FakeBlePlatform extends UniversalBlePlatform {
   @override
   Future<List<BleService>> discoverServices(
     String deviceId,
-    bool withDescriptors,
-  ) async {
+    bool withDescriptors, {
+    DiscoverServicesPlatformConfig? platformConfig,
+  }) async {
     await onDiscoverServices?.call(deviceId);
     if (failDiscoverServices) throw Exception('GATT: discovery failed');
     return services;
@@ -160,7 +175,7 @@ class FakeBlePlatform extends UniversalBlePlatform {
     Uint8List value,
     BleOutputProperty bleOutputProperty,
   ) async {
-    if (!_connected.contains(deviceId)) throw Exception('GATT: not connected');
+    if (!_isConnected(deviceId)) throw Exception('GATT: not connected');
     log.add('write $characteristic ${utf8.decode(value)}');
     _lastWritten[characteristic] = value;
     if (hangWrites) await _hang();
@@ -175,7 +190,7 @@ class FakeBlePlatform extends UniversalBlePlatform {
     Duration? timeout,
   }) async {
     log.add('read $characteristic');
-    if (!_connected.contains(deviceId)) throw Exception('GATT: not connected');
+    if (!_isConnected(deviceId)) throw Exception('GATT: not connected');
     readTimeouts.add(timeout);
     if (hangReads) await _hang();
     final responder = responders[characteristic] ?? (w) => w;

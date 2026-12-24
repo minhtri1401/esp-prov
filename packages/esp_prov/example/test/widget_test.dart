@@ -1,7 +1,7 @@
 import 'package:esp_prov/esp_prov.dart';
 import 'package:esp_prov_example/main.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 final class _Device implements DiscoveredDevice {
   @override

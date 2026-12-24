@@ -30,6 +30,17 @@ void main() {
     expect(platform.lastScanConfig!.android!.legacy, isTrue);
   });
 
+  test('passes ids through as universal_ble emits them', () async {
+    final platform = FakeBlePlatform(
+      adverts: [
+        BleDevice(deviceId: 'AA:BB:CC:DD:EE:FF', name: 'PROV_A', rssi: -40),
+      ],
+    );
+    UniversalBle.setInstance(platform);
+    final device = await const UniversalBleScanner().scan().first;
+    expect(device.id, 'aa:bb:cc:dd:ee:ff');
+  });
+
   test(
     'passes web services and the legacy flag; cancelling stops the scan',
     () async {

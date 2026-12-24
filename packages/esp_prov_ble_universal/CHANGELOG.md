@@ -1,3 +1,26 @@
+## 0.3.0
+
+Breaking changes:
+
+- Requires `universal_ble` ^3.4.0. An app that depends on `universal_ble`
+  itself must move to 3.x too.
+- Device ids (`UniversalBleDevice.id`) are now lower-case on Android, iOS,
+  macOS and Linux. Compare stored ids case-insensitively or with
+  `UniversalBle.canonicalDeviceId`.
+
+Changed:
+
+- `universal_ble` now keeps one queue per device on Android, Web and Linux, and
+  runs commands in parallel on iOS, macOS and Windows. A hung command of one
+  device no longer holds up another, unless the app sets
+  `UniversalBle.queueType = QueueType.global`.
+- Disconnecting cancels the commands that have not started. `connect` waits for
+  the reads and writes of the same device that have not finished.
+
+Added:
+
+- An example.
+
 ## 0.2.0
 
 Breaking changes:

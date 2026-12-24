@@ -1,3 +1,13 @@
+## 0.3.0
+
+Breaking changes:
+
+- Requires `esp_prov_ble_universal` ^0.3.0, which requires `universal_ble`
+  ^3.4.0. An app that depends on `universal_ble` itself must move to 3.x too.
+- Device ids (`EspDevice.id`) are now lower-case on Android, iOS, macOS and
+  Linux. Compare stored ids case-insensitively or with
+  `UniversalBle.canonicalDeviceId`.
+
 ## 0.2.0
 
 Breaking changes:
